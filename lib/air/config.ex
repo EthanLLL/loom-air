@@ -3,10 +3,11 @@ defmodule Air.Config do
   Files under the data directory, read on every use (they are tiny), so an edit needs no restart.
 
     tenants/<host>.json   one per Loom (0600): %{loom_url, loom_token, voice, temperature, persona, keywords,
-                          user, operator_name}. The file's name is the address its users sign in to their Loom
+                          user, operator_name, ringback}. The file's name is the address its users sign in to their Loom
                           at (`loom.example.com`, or `host:port` off the default port), and the tenant's id:
                           its calls and memory go under that name too.
     ringback.wav   what the phone plays while it rings (24 kHz s16le mono); its length is the ring timeout
+    ringback/<name>.wav   a tenant's own ringback, when its file names one (`"ringback": "<name>"`)
     clips/<voice>/no_answer.wav   the "nobody answers" announcement, in the voice
     usage.jsonl    one line per model call
   """
@@ -35,17 +36,24 @@ defmodule Air.Config do
 
   def default_tenant, do: List.first(tenants())
 
-  def ringback_path, do: Path.join(data(), "ringback.wav")
+  @doc "The tenant's ringback: its own if it names one, else the shared `ringback.wav`."
+  def ringback_path(t) do
+    case t["ringback"] do
+      name when is_binary(name) -> if name =~ ~r/^[\w-]+$/, do: Path.join([data(), "ringback", name <> ".wav"])
+      _ -> Path.join(data(), "ringback.wav")
+    end
+  end
 
   @doc """
-  The ringback's version, which apps keep it on disk by (in `/me`, and the file's ETag): the start of its SHA-256,
+  A ringback's version, which apps keep it on disk by (in `/me`, and the file's ETag): the start of its SHA-256,
   hashed again only when the file's size or time changes. nil without a ringback.
   """
-  def ringback_version do
-    path = ringback_path()
+  def ringback_version(t) do
+    path = ringback_path(t)
 
-    with {:ok, %{size: size, mtime: mtime}} <- File.stat(path, time: :posix) do
-      key = {__MODULE__, :ringback_version}
+    with true <- is_binary(path),
+         {:ok, %{size: size, mtime: mtime}} <- File.stat(path, time: :posix) do
+      key = {__MODULE__, :ringback_version, path}
 
       case :persistent_term.get(key, nil) do
         {^size, ^mtime, version} ->
@@ -66,8 +74,8 @@ defmodule Air.Config do
   end
 
   @doc "How long the ringback lasts, in ms: 24 kHz s16le mono after a 44-byte header."
-  def ringback_ms do
-    case File.stat(ringback_path()) do
+  def ringback_ms(t) do
+    case is_binary(path = ringback_path(t)) && File.stat(path) do
       {:ok, %{size: size}} -> div((size - 44) * 1000, 48_000)
       _ -> 60_000
     end

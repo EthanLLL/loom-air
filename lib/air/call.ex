@@ -48,7 +48,7 @@ defmodule Air.Call do
 
   @impl true
   def handle_continue(:dial, s) do
-    ring = Config.ringback_ms()
+    ring = Config.ringback_ms(s.t)
     out(s, %{type: "ringing", ms: ring})
     Process.send_after(self(), :no_answer, ring)
 

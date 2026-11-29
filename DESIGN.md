@@ -34,7 +34,9 @@ takes longer than the ringback lasts (87.6 s), nobody answers: the client plays 
 「您拨打的电话暂时无人接听，请稍后再拨」 and hangs up. What the user says while it rings is not heard.
 Apps keep the ringback on disk for good (user, 2026-11-28): `/me` says its version (the start of its SHA-256, also
 the file's ETag), and an app downloads it again only when that changed; offline, or when Air can't say, it rings
-with what it has.
+with what it has. Each tenant may have its own ringback (user, 2026-11-29): `"ringback": "<name>"` in its file
+plays `data/ringback/<name>.wav`, with its own version and its own length as the ring timeout; without one it is
+`data/ringback.wav`.
 
 So everything the operator writes is spoken, and it has one prompt and one tool list for the whole call. This
 replaced a cold phase (2026-11-25..27) in which the operator spoke through pre-recorded clips with a `play_clip`
@@ -74,7 +76,7 @@ message as toolResult blocks.
 persona-styled version of it and points the user to the session for details.
 
 **Tenants (user, 2026-11-27): one file per Loom,** `data/tenants/<host>.json` (0600): Loom URL + token, voice,
-temperature, persona text, ASR keywords, and `operator_name`, the name a client shows for the call (in `hello` and
+temperature, persona text, ASR keywords, an optional ringback, and `operator_name`, the name a client shows for the call (in `hello` and
 `/me`). The file's name is the address the tenant's users sign in to their Loom at (`loom.example.com`, or `host:port`
 off the default port): a Loom has one owner, so a Loom is a tenant, and its calls and memory go under the same name.
 Adding a tenant is adding a file; files are read on every use, so no restart.

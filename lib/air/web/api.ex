@@ -14,7 +14,7 @@ defmodule Air.Web.Api do
   end
 
   get "/ringback.wav" do
-    with {:ok, _t, conn} <- Serve.app(conn), do: Serve.ringback(conn)
+    with {:ok, t, conn} <- Serve.app(conn), do: Serve.ringback(conn, t)
   end
 
   get "/clips/:voice/:file" do

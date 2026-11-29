@@ -27,7 +27,7 @@ defmodule Air.Web.Router do
   end
 
   get "/ringback.wav" do
-    with {:ok, _t, conn} <- client(conn), do: Serve.ringback(conn)
+    with {:ok, t, conn} <- client(conn), do: Serve.ringback(conn, t)
   end
 
   get "/clips/:voice/:file" do

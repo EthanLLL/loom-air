@@ -18,11 +18,15 @@ defmodule Air.Web.Serve do
     end
   end
 
-  def ringback(conn) do
-    conn
-    |> put_resp_content_type("audio/wav")
-    |> put_resp_header("etag", ~s("#{Air.Config.ringback_version()}"))
-    |> send_file(200, Air.Config.ringback_path())
+  def ringback(conn, t) do
+    with path when is_binary(path) <- Air.Config.ringback_path(t), true <- File.exists?(path) do
+      conn
+      |> put_resp_content_type("audio/wav")
+      |> put_resp_header("etag", ~s("#{Air.Config.ringback_version(t)}"))
+      |> send_file(200, path)
+    else
+      _ -> send_resp(conn, 404, "not found")
+    end
   end
 
   # Only the tenant's own voice: one family's clips are not another's.
@@ -41,7 +45,7 @@ defmodule Air.Web.Serve do
   version, so an app that keeps the ringback downloads it again only when it changed.
   """
   def me(conn, t) do
-    body = Jason.encode!(%{operator: t["operator_name"], voice: t["voice"], ringback: Air.Config.ringback_version()})
+    body = Jason.encode!(%{operator: t["operator_name"], voice: t["voice"], ringback: Air.Config.ringback_version(t)})
     conn |> put_resp_content_type("application/json") |> send_resp(200, body)
   end
 
