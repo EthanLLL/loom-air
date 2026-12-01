@@ -42,7 +42,7 @@ defmodule Air.Call do
     }
 
     record(s, %{type: "call_start", tenant: t["name"], voice: t["voice"], temperature: t["temperature"],
-      model: Config.get(:model)})
+      model: Config.get(:model), tts_model: Config.tts_model(t)})
     {:ok, s, {:continue, :dial}}
   end
 
@@ -52,12 +52,12 @@ defmodule Air.Call do
     out(s, %{type: "ringing", ms: ring})
     Process.send_after(self(), :no_answer, ring)
 
-    case Gw.warm() do
+    case Gw.warm(Config.tts_model(s.t)) do
       :ok -> :ok
       {:error, e} -> out(s, %{type: "error", text: "warm: #{e}"})
     end
 
-    s = case Gw.status() do
+    s = case Gw.status(Config.tts_model(s.t)) do
       {:ok, st} -> %{s | tts: st}
       _ -> s
     end
@@ -160,7 +160,8 @@ defmodule Air.Call do
   # ── the gateway ──
 
   def handle_info(:poll, s) do
-    t = Task.Supervisor.async_nolink(Air.Tasks, &Gw.status/0)
+    model = Config.tts_model(s.t)
+    t = Task.Supervisor.async_nolink(Air.Tasks, fn -> Gw.status(model) end)
     {:noreply, %{s | polls: t.ref}}
   end
 
@@ -274,7 +275,7 @@ defmodule Air.Call do
     key = make_ref()
     Process.put(key, [])
 
-    with :ok <- Gw.speak(text, t["voice"], t["temperature"] || 0.85, &Process.put(key, [&1 | Process.get(key)])) do
+    with :ok <- Gw.speak(Config.tts_model(t), text, t["voice"], t["temperature"] || 0.85, &Process.put(key, [&1 | Process.get(key)])) do
       {:ok, key |> Process.get() |> Enum.reverse() |> IO.iodata_to_binary()}
     end
   end
@@ -367,7 +368,7 @@ defmodule Air.Call do
         t = s.t
 
         task = Task.Supervisor.async_nolink(Air.Tasks, fn ->
-          r = Gw.speak(text, t["voice"], t["temperature"] || 0.85, &send(sock, {:pcm, &1}))
+          r = Gw.speak(Config.tts_model(t), text, t["voice"], t["temperature"] || 0.85, &send(sock, {:pcm, &1}))
           send(sock, {:send, %{type: "speech_end", id: id}})
           r
         end)

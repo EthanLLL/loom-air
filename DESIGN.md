@@ -76,8 +76,9 @@ message as toolResult blocks.
 persona-styled version of it and points the user to the session for details.
 
 **Tenants (user, 2026-11-27): one file per Loom,** `data/tenants/<host>.json` (0600): Loom URL + token, voice,
-temperature, persona text, ASR keywords, an optional ringback, and `operator_name`, the name a client shows for the call (in `hello` and
-`/me`). The file's name is the address the tenant's users sign in to their Loom at (`loom.example.com`, or `host:port`
+temperature, persona text, ASR keywords, an optional ringback, an optional `tts_model` (the infer-gw model to
+synthesize with, e.g. a voice's own fine-tuned model; default `AIR_GW_MODEL`), and `operator_name`, the name a client
+shows for the call (in `hello` and `/me`). The file's name is the address the tenant's users sign in to their Loom at (`loom.example.com`, or `host:port`
 off the default port): a Loom has one owner, so a Loom is a tenant, and its calls and memory go under the same name.
 Adding a tenant is adding a file; files are read on every use, so no restart.
 

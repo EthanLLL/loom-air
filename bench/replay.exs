@@ -190,7 +190,8 @@ round = fn round, m, {system, tools}, messages, n, acc ->
 end
 
 # Warm the gateway now, so TTS is ready by the time the replays are done.
-Air.Gw.warm()
+tts_model = Air.Config.tts_model(t)
+Air.Gw.warm(tts_model)
 
 runs =
   for m <- models do
@@ -213,7 +214,7 @@ runs =
 # ── TTS for every spoken line ──
 
 wait_ready = fn wait, n ->
-  case Air.Gw.status() do
+  case Air.Gw.status(tts_model) do
     {:ok, %{state: :ready}} -> :ok
     _ when n > 60 -> :timeout
     _ -> Process.sleep(3_000); wait.(wait, n + 1)
@@ -227,7 +228,7 @@ tts = fn key, i, text ->
   t0 = System.monotonic_time(:millisecond)
   {:ok, agent} = Agent.start_link(fn -> {[], nil} end)
   sink = fn chunk -> Agent.update(agent, fn {cs, first} -> {[chunk | cs], first || System.monotonic_time(:millisecond) - t0} end) end
-  r = Air.Gw.speak(text, t["voice"], t["temperature"] || 0.85, sink)
+  r = Air.Gw.speak(tts_model, text, t["voice"], t["temperature"] || 0.85, sink)
   total = System.monotonic_time(:millisecond) - t0
   {chunks, first} = Agent.get(agent, & &1)
   pcm = chunks |> Enum.reverse() |> IO.iodata_to_binary()

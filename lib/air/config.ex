@@ -3,7 +3,7 @@ defmodule Air.Config do
   Files under the data directory, read on every use (they are tiny), so an edit needs no restart.
 
     tenants/<host>.json   one per Loom (0600): %{loom_url, loom_token, voice, temperature, persona, keywords,
-                          user, operator_name, ringback}. The file's name is the address its users sign in to their Loom
+                          user, operator_name, ringback, tts_model}. The file's name is the address its users sign in to their Loom
                           at (`loom.example.com`, or `host:port` off the default port), and the tenant's id:
                           its calls and memory go under that name too.
     ringback.wav   what the phone plays while it rings (24 kHz s16le mono); its length is the ring timeout
@@ -35,6 +35,14 @@ defmodule Air.Config do
   def tenant(_), do: :error
 
   def default_tenant, do: List.first(tenants())
+
+  @doc "The infer-gw model a tenant's voice is synthesized with: its `tts_model`, else the gateway default (`gw_model`)."
+  def tts_model(t) do
+    case t["tts_model"] do
+      m when is_binary(m) and m != "" -> m
+      _ -> get(:gw_model)
+    end
+  end
 
   @doc "The tenant's ringback: its own if it names one, else the shared `ringback.wav`."
   def ringback_path(t) do

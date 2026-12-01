@@ -1,13 +1,13 @@
 defmodule Air.Gw do
   @moduledoc """
-  infer-gw: `warm/0`, `status/0` and `speak/4`, which streams `/v1/audio/speech` as raw PCM (24 kHz s16le
-  mono) into a callback. The gateway holds a request while a worker boots; callers check `status/0` first.
+  infer-gw: `warm/1`, `status/1` and `speak/5`, which streams `/v1/audio/speech` as raw PCM (24 kHz s16le
+  mono) into a callback. Each takes the gateway's model id (a tenant's `tts_model`, see `Air.Config.tts_model/1`).
+  The gateway holds a request while a worker boots; callers check `status/1` first.
   """
   @sample_rate 24_000
   def sample_rate, do: @sample_rate
 
   defp url(path), do: Air.Config.get(:gw_url) <> path
-  defp model, do: Air.Config.get(:gw_model)
 
   defp headers do
     key = :persistent_term.get({__MODULE__, :key}, nil) ||
@@ -16,8 +16,8 @@ defmodule Air.Gw do
     [{"authorization", "Bearer " <> key}, {"content-type", "application/json"}]
   end
 
-  def warm do
-    Finch.build(:post, url("/gw/warm"), headers(), Jason.encode!(%{model: model()}))
+  def warm(model) do
+    Finch.build(:post, url("/gw/warm"), headers(), Jason.encode!(%{model: model}))
     |> Finch.request(Air.Finch, receive_timeout: 10_000)
     |> case do
       {:ok, %{status: 200}} -> :ok
@@ -26,8 +26,8 @@ defmodule Air.Gw do
   end
 
   @doc "`%{state: :ready | :warming | :booting | :launching | :off, up_s: n}` or `{:error, _}`."
-  def status do
-    case Finch.build(:get, url("/gw/status?model=" <> model()), headers()) |> Finch.request(Air.Finch, receive_timeout: 5_000) do
+  def status(model) do
+    case Finch.build(:get, url("/gw/status?model=" <> URI.encode_www_form(model)), headers()) |> Finch.request(Air.Finch, receive_timeout: 5_000) do
       {:ok, %{status: 200, body: b}} -> {:ok, summarize(Jason.decode!(b))}
       other -> {:error, inspect(other)}
     end
@@ -50,9 +50,9 @@ defmodule Air.Gw do
   end
 
   @doc "Streams speech for `text`; `sink.(pcm_binary)` per chunk. Returns :ok or {:error, _}."
-  def speak(text, voice, temperature, sink) do
+  def speak(model, text, voice, temperature, sink) do
     body = %{
-      model: model(), input: one_line(text), voice: voice, response_format: "pcm", stream: true, stream_format: "audio",
+      model: model, input: one_line(text), voice: voice, response_format: "pcm", stream: true, stream_format: "audio",
       extra_params: %{temperature: temperature}
     }
 
