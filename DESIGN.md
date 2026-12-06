@@ -22,8 +22,10 @@ only ~100–300 ms.
 Replies are one or two short sentences, so streaming the model buys little; TTS streams instead. Every call's
 `usage` goes to `data/usage.jsonl`.
 
-**What it says:** the text of a response *is* what gets spoken. Text and tool calls in one response: the text is
-spoken first, then the tools run. Thinking is never spoken, and thinking blocks are not kept in the history (each
+**What it says:** a response without tools: its text is spoken. A response with tools: only each tool's `say` is
+spoken, as that tool runs, and the text beside them is not (user, 2026-12-06): the model sometimes called a tool with
+no words before it, and the line went silent. `say` is a required field of every tool that should be heard (strict
+schemas, so it can't be left out); the text beside tools is free for the model's own notes. Thinking is never spoken, and thinking blocks are not kept in the history (each
 is bound to the exact prompt and tools it was made under, and those change once per call, below).
 
 **Ringing, not a cold phase (user, 2026-11-27):** a dialled call rings, and the client plays the ringback
@@ -50,11 +52,14 @@ model kept calling `play_clip` after it was gone.
 | `read_sessions {session_ids}` | status and latest messages: the last few for one session, the last reply (300 chars) each for several, so "keep an eye on these ten" is one call and one round |
 | `send_to_session {session_id, text}` | submit a message to an existing session; returns at once, the reply comes later as an event |
 | `new_session {title, prompt}` | start a new Loom session with that prompt; the reply comes later as an event |
-| `end_call {}` | hang up after saying goodbye |
+| `end_call {say}` | hang up, `say` the goodbye |
+| `keep_listening {}` | say nothing: they paused mid-thought and aren't done; the rest arrives as the next `<heard>` (user, 2026-12-06: a caller was cut off while going through a list) |
+
+`read_sessions`, `send_to_session` and `new_session` also take `say`: what is spoken as they are called.
 
 **Fewest rounds (user, 2026-11-25):** latency-sensitive, so few tools and few tool rounds. The session list is
 not a tool: it comes from the lobby channel and goes into the conversation (below). After
-`end_call`, `send_to_session` and `new_session` the model is not asked again (it speaks before them); only a
+`end_call`, `send_to_session`, `new_session` and `keep_listening` the model is not asked again (it speaks before them); only a
 failure goes back to it.
 
 **What it hears** — every user-role message is built by Air from events, never typed by the model:

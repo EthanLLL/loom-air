@@ -5,7 +5,7 @@ defmodule Air.Operator do
   `{:task, …}`, `{:log, …}`) and loops while the model asks for tools. It returns the new messages.
   """
   @max_rounds 6
-  @final ~w(end_call send_to_session new_session)
+  @final ~w(end_call send_to_session new_session keep_listening)
 
   @doc """
   The system prompt. Everything the operator writes is spoken: the call is answered only once TTS is ready
@@ -25,13 +25,14 @@ defmodule Air.Operator do
     Your voice, in this persona:
     #{t["persona"]}
 
-    Everything you write as text is spoken aloud at once by TTS. How to speak:
+    What is spoken aloud at once by TTS: your text when you call no tool; when you call tools, only their `say`, \
+    and your text beside them is not heard. How to speak:
     - Simplified Chinese, spoken, one or two short sentences. No markdown, lists, emoji, code, URLs, session ids \
     or file paths. Say numbers the way people say them.
     - Never read out a long answer. A Loom reply is the written answer and stays in its session; give the gist \
     in a sentence or two and say the details are in the session.
-    - Text after a tool result is spoken too, so never narrate what you did ("submitted", "checked"): after a \
-    tool, write only what you would say to them, or nothing.
+    - After a tool result, never narrate what you did ("submitted", "checked"): say only what you would say to \
+    them, or nothing.
 
     What to do:
     - When they ask for Loom or a session by name, do exactly that, even if you could answer yourself.
@@ -39,8 +40,8 @@ defmodule Air.Operator do
     - Anything that needs real work (their files, machines, code, data, the web, anything you would have to \
     guess): hand it to Loom. Use send_to_session when it clearly continues an existing session, otherwise \
     new_session. Write the prompt for an agent: full sentences in Chinese, self-contained, with what they asked \
-    and any detail they gave. In the same reply, before the tool call, tell them briefly that you're handing it \
-    over: nothing is said after it. The reply comes later as <loom_reply>; then tell them the gist.
+    and any detail they gave. Its `say` tells them briefly that you're handing it over: nothing is said after \
+    it. The reply comes later as <loom_reply>; then tell them the gist.
     - Their sessions are listed in <sessions> when the call starts; <sessions_changed> brings what changed since. \
     Answer questions about which sessions exist or run from that, without a tool.
     - Asked about progress: read_sessions (all the sessions asked about in one call), never invent what a \
@@ -50,7 +51,9 @@ defmodule Air.Operator do
 
     <call_started/>: they just dialled and the phone is ringing; greet them, short: it is the first thing \
     they hear when you pick up.
-    When they say goodbye: say goodbye, then end_call.
+    When they say goodbye: end_call, its `say` your goodbye.
+    When they stopped mid-thought and aren't done (an unfinished sentence, a trailing 然后、还有、就是、嗯…, \
+    a list they are still going through): keep_listening, and the rest arrives as the next <heard>.
 
     What you remember about them from earlier calls (use it naturally, never recite it):
     <memory>
@@ -63,16 +66,25 @@ defmodule Air.Operator do
   def tools do
     [
       tool("read_sessions", "Sessions' status and latest messages: the last few for one session, the last reply in short for several. Reading a session also follows it for the rest of the call.",
-        %{session_ids: %{type: "array", items: %{type: "string"}}}, ["session_ids"]),
+        %{session_ids: %{type: "array", items: %{type: "string"}}}, ["session_ids"], say: "while you look"),
       tool("send_to_session", "Send a message to an existing session. Returns at once; the reply comes later as <loom_reply>.",
-        %{session_id: %{type: "string"}, text: %{type: "string"}}, ["session_id", "text"]),
+        %{session_id: %{type: "string"}, text: %{type: "string"}}, ["session_id", "text"], say: "that you're handing it over"),
       tool("new_session", "Start a new Loom session (Claude Code) with this prompt. Returns at once; the reply comes later as <loom_reply>.",
-        %{title: %{type: "string", description: "a short title in Chinese"}, prompt: %{type: "string"}}, ["title", "prompt"]),
-      tool("end_call", "Hang up. Only after saying goodbye.", %{}, [])
+        %{title: %{type: "string", description: "a short title in Chinese"}, prompt: %{type: "string"}}, ["title", "prompt"], say: "that you're handing it over"),
+      tool("end_call", "Hang up.", %{}, [], say: "your goodbye"),
+      tool("keep_listening", "Say nothing: they paused but aren't done.", %{}, [])
     ]
   end
 
-  defp tool(name, desc, props, required) do
+  # `say`, where a tool has one, is what is spoken as it is called: required, so a tool call never leaves the
+  # line silent, and the only words spoken in a response with tools (`round/3`).
+  defp tool(name, desc, props, required, opts \\ []) do
+    {props, required} =
+      case opts[:say] do
+        nil -> {props, required}
+        what -> {Map.put(props, :say, %{type: "string", description: "spoken as you call this: " <> what}), required ++ ["say"]}
+      end
+
     %{toolSpec: %{name: name, description: desc, strict: true,
       inputSchema: %{json: %{type: "object", properties: props, required: required, additionalProperties: false}}}}
   end
@@ -104,12 +116,19 @@ defmodule Air.Operator do
         content = content |> Enum.map(&clean/1) |> Enum.reject(&is_nil/1)
         messages = messages ++ [%{role: "assistant", content: content}]
 
+        # With tools, only their `say` is spoken, each as its tool runs; the text beside them is not.
+        tools? = Enum.any?(content, &match?(%{toolUse: _}, &1))
+
         results =
           Enum.flat_map(content, fn
             %{text: text} ->
-              if String.trim(text) != "", do: send(ctx.call, {:say, String.trim(text)})
+              if not tools? and String.trim(text) != "", do: send(ctx.call, {:say, String.trim(text)})
               []
-            %{toolUse: use} -> [run(ctx, use)]
+            %{toolUse: use} ->
+              with say when is_binary(say) <- use.input["say"], say = String.trim(say), true <- say != "" do
+                send(ctx.call, {:say, say})
+              end
+              [run(ctx, use)]
             _ -> []
           end)
 
@@ -168,6 +187,8 @@ defmodule Air.Operator do
     send(ctx.call, :end_call)
     {:ok, "hanging up"}
   end
+
+  defp tool_call(_ctx, "keep_listening", _), do: {:ok, "listening"}
 
   defp tool_call(ctx, "read_sessions", %{"session_ids" => [_ | _] = ids}) do
     {:ok, list} = Air.LoomSocket.sessions(ctx.t)
